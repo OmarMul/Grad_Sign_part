@@ -1,0 +1,117 @@
+# ═══════════════════════════════════════════════════════════════════
+# Text-to-Sign Language Keypoint Generator — Master Configuration
+# ═══════════════════════════════════════════════════════════════════
+# Managed by Hydra. Override any value via CLI:
+#   python training/trainer.py model.d_model=512 training.lr=5e-4
+
+# ── Project paths ────────────────────────────────────────────────
+paths:
+  data_raw: data/raw
+  data_processed: data/processed
+  vocab_dir: data/vocab
+  gloss_vocab: data/vocab/gloss_vocab.json
+  output_dir: outputs/keypoints
+  checkpoint_dir: checkpoints
+
+# ── Skeleton configuration ───────────────────────────────────────
+skeleton:
+  # Options: mediapipe_holistic_131 | mediapipe_holistic_73 | mediapipe_full_543
+  skeleton_type: mediapipe_holistic_131
+  num_body_joints: 33
+  num_hand_joints: 21       # per hand
+  num_face_joints: 56       # key face landmarks
+  total_joints: 131         # 33 + 21 + 21 + 56
+
+# ── Model architecture ──────────────────────────────────────────
+model:
+  # Text Encoder (BERT + LoRA)
+  text_encoder:
+    backbone: bert-base-uncased
+    d_model: 768
+    freeze_base: false
+    lora_r: 16
+    lora_alpha: 32
+    lora_dropout: 0.05
+    lora_target_modules:
+      - query
+      - value
+
+  # Gloss Aligner (CTC Head)
+  gloss_aligner:
+    num_layers: 2
+    nhead: 8
+    d_feedforward: 2048
+    dropout: 0.1
+
+  # Graph Pose Encoder (GATv2)
+  graph_pose_encoder:
+    d_graph: 256
+    num_gat_layers: 3
+    gat_heads: 4
+    gat_dropout: 0.1
+    edge_feature_dim: 16
+    temporal_window: 5
+
+  # Spatial-Temporal 3D CNN (SlowFast)
+  spatial_temporal_cnn:
+    d_cnn: 512
+    slow_channels: [64, 128, 256]
+    fast_channels: [8, 16, 32]
+    temporal_stride_slow: 4
+    heatmap_size: 16         # H=W for heatmap grid
+
+  # Keypoint Decoder (Autoregressive Transformer)
+  keypoint_decoder:
+    d_decoder: 512
+    num_layers: 6
+    nhead: 8
+    d_feedforward: 2048
+    dropout: 0.1
+    max_seq_len: 300         # max frames to generate
+
+# ── Loss function weights ────────────────────────────────────────
+loss:
+  lambda_keypoint: 1.0       # Smooth L1 on (x,y,z)
+  lambda_bone: 0.5           # Bone length consistency
+  lambda_velocity: 0.3       # Velocity smoothness
+  lambda_ctc: 1.0            # CTC gloss alignment
+  lambda_confidence: 0.2     # Per-joint confidence BCE
+
+# ── Training configuration ───────────────────────────────────────
+training:
+  epochs: 100
+  batch_size: 16
+  lr: 3e-4
+  min_lr: 1.0e-6
+  weight_decay: 0.01
+  warmup_steps: 500
+  grad_clip: 1.0
+  mixed_precision: true
+  precision: fp16            # fp16 or bf16
+  save_every_epoch: true
+  num_workers: 4
+  seed: 42
+
+# ── Inference configuration ──────────────────────────────────────
+inference:
+  fps: 25
+  sign_language: ASL
+  language: en
+  model_version: "1.0.0"
+  smooth: true
+  smooth_window: 7
+  smooth_polyorder: 3
+  confidence_threshold: 0.3
+  normalize: true
+
+# ── Lite profile (smaller model for development / low-VRAM) ─────
+lite:
+  enabled: false
+  skeleton_type: mediapipe_holistic_73
+  total_joints: 73
+  d_model: 384
+  d_graph: 128
+  d_cnn: 256
+  d_decoder: 256
+  num_decoder_layers: 3
+  batch_size: 4
